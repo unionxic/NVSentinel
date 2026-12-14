@@ -338,6 +338,8 @@ kubectl uncordon $NODE_NAME
 kubectl label node $NODE_NAME k8saas.nvidia.com/ManagedByNVSentinel=false
 ```
 
+In [Kubernetes mode](../kubernetes-mode.md), end a quarantine with an uncordon. Do not remove the annotations of NVSentinel from the node. If you remove them, NVSentinel quarantines the node again for its open faults. A fault that no monitor can clear stays open after the uncordon. To remove such a fault, see [Remove a Stale Fault](kubernetes-mode.md#remove-a-stale-fault).
+
 Report the issue to your organization's support team for investigation.
 
 ### 7. Verify Node Recovery

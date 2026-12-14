@@ -17,6 +17,7 @@ package helpers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -194,6 +195,10 @@ type QuarantineSetupOptions struct {
 	DryRun                   *bool
 	SkipRestart              bool
 
+	// CircuitBreakerMaxCordonedPercentage sets maxCordonedPercentage of the circuit breaker, the standing limit as a
+	// percentage of the GPU nodes. Zero keeps the value of the ConfigMap.
+	CircuitBreakerMaxCordonedPercentage int
+
 	// NodeLabels are applied to the test node before fault-quarantine
 	// restarts, so its initial list already carries them. Use this for
 	// labels a rule reads from the informer cache (for example
@@ -311,6 +316,9 @@ func SetupQuarantineTestWithOptions(ctx context.Context, t *testing.T, c *envcon
 				opts.CircuitBreakerPercentage, opts.CircuitBreakerDuration)
 			require.NoError(t, err)
 		}
+
+		err = setMaxCordonedPercentage(ctx, t, client, opts.CircuitBreakerMaxCordonedPercentage)
+		require.NoError(t, err)
 
 		if opts.DryRun != nil {
 			t.Logf("Will set dry-run mode to: %v", *opts.DryRun)
@@ -733,6 +741,35 @@ func updateCircuitBreakerStateConfigMap(ctx context.Context,
 
 	err := client.Resources().Create(ctx, cm)
 	require.NoError(t, err, "failed to create CB state configmap")
+}
+
+// setMaxCordonedPercentage sets maxCordonedPercentage of the circuit breaker in the fault-quarantine ConfigMap. It
+// decodes the TOML into a map, so every other key keeps its value. Zero keeps the value of the ConfigMap.
+func setMaxCordonedPercentage(ctx context.Context, t *testing.T, client klient.Client, percentage int) error {
+	t.Helper()
+
+	if percentage == 0 {
+		return nil
+	}
+
+	err := UpdateConfigMapTOMLField(ctx, client, "fault-quarantine", NVSentinelNamespace, "config.toml",
+		func(cfg *map[string]any) error {
+			circuitBreaker, ok := (*cfg)["circuitBreaker"].(map[string]any)
+			if !ok {
+				return errors.New("config.toml has no circuitBreaker table")
+			}
+
+			circuitBreaker["maxCordonedPercentage"] = int64(percentage)
+
+			return nil
+		})
+	if err != nil {
+		return fmt.Errorf("failed to set maxCordonedPercentage: %w", err)
+	}
+
+	t.Logf("Set maxCordonedPercentage of the circuit breaker in the ConfigMap to %d", percentage)
+
+	return nil
 }
 
 // updateCircuitBreakerConfigInConfigMap updates the circuit breaker percentage and duration
